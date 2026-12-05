@@ -18,20 +18,22 @@ dependencies = [
  "alembic-adapter-sdk",
  "alembic-core",
  "anyhow",
+ "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "alembic-adapter-sdk"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1942166157dc5c31fe51eec1f34534dc16705512dae2882b73230e86e97b814e"
+checksum = "9688dc0d8587eb808ef5e6ef66d99fe5ddd8bb9e36407b67a50d9b58dbd7f6d7"
 dependencies = [
  "alembic-core",
  "async-trait",
  "serde",
  "serde-saphyr",
  "serde_json",
+ "serde_path_to_error",
  "tempfile",
  "thiserror",
  "tracing",
@@ -40,9 +42,9 @@ dependencies = [
 
 [[package]]
 name = "alembic-core"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "317b0c3ee6c5d84a9bc485e9e9eefea9ef023282185a2046616404669bff5bb1"
+checksum = "422ac03f81bc94e48b99ef1cd0fef374d17f99ed3cea5c716f406c62888478f4"
 dependencies = [
  "ipnet",
  "regex",
@@ -422,6 +424,17 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "serde_path_to_error"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
+dependencies = [
+ "itoa",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]

@@ -7,7 +7,8 @@
 //!
 //! to turn this template into a real adapter:
 //!   1. rename the crate (Cargo.toml `name`) and the `ExampleAdapter` type.
-//!   2. put your backend's connection/config on the struct and parse it in `setup`.
+//!   2. declare your `setup:` keys on `ExampleConfig` and keep what you need on the
+//!      adapter in `setup`.
 //!   3. implement `read` (observe backend state) and `write` (apply ops).
 //!   4. if your backend needs schema provisioned first, implement `ensure_schema`
 //!      (and `preview_schema`, so `alembic plan` can show the schema work).
@@ -20,14 +21,26 @@ use alembic_adapter_sdk::{
 };
 use alembic_core::{Schema, TypeName};
 use anyhow::Result;
+use serde::Deserialize;
 
 // generates `fn main()`, which runs the stdin/stdout protocol against our adapter.
 alembic_external_main!(ExampleAdapter::new());
 
+/// the `setup:` block of the backend config yaml (see `examples/backend.yaml`).
+///
+/// the sdk deserializes it before calling `setup`, and refuses a key this struct
+/// does not name, so a typo in a backend config fails instead of being ignored.
+/// mark nested structs `#[serde(deny_unknown_fields)]` to check their keys too.
+#[derive(Debug, Default, Deserialize)]
+pub struct ExampleConfig {
+    /// base url of the backend.
+    host: Option<String>,
+}
+
 /// an example read+write backend adapter.
 ///
-/// replace this with your backend's client and state. the fields are populated
-/// from the `setup:` block of the backend config yaml (see `examples/backend.yaml`).
+/// replace this with your backend's client and state. `setup` fills the fields in
+/// from an `ExampleConfig`.
 pub struct ExampleAdapter {
     /// base url of the backend, configurable via `setup.host`.
     host: String,
@@ -51,11 +64,14 @@ impl ExternalAdapter for ExampleAdapter {
     /// only the error's `Display` reaches the host, so any error type works.
     type Error = anyhow::Error;
 
+    /// what the `setup:` block deserializes into.
+    type Config = ExampleConfig;
+
     /// called once per request with the `setup:` block from the backend config.
-    /// parse your connection details and options here.
-    fn setup(&mut self, configuration: &serde_json::Value) -> Result<()> {
-        if let Some(host) = config_str(configuration, "host") {
-            self.host = host.to_string();
+    /// keep your connection details and options here.
+    fn setup(&mut self, configuration: ExampleConfig) -> Result<()> {
+        if let Some(host) = configuration.host {
+            self.host = host;
         }
         Ok(())
     }
@@ -68,9 +84,9 @@ impl ExternalAdapter for ExampleAdapter {
     /// `state` carries the engine's existing uid -> backend_id mappings.
     ///
     /// a write-only adapter (one that just writes artifacts and keeps no backend
-    /// state) declares the `emitter` role in `capabilities` instead; the host
-    /// never calls its `read`. an empty vec here makes every desired object a
-    /// create on every run.
+    /// state) declares the `emitter` role in `capabilities` and leaves `read`
+    /// out; the sdk answers a read for it without calling `read`. an empty vec
+    /// here makes every desired object a create on every run.
     fn read(
         &mut self,
         _schema: &Schema,
@@ -88,6 +104,10 @@ impl ExternalAdapter for ExampleAdapter {
     /// mapping in its state store. set `backend_id` to the id your backend
     /// assigns on create (this keeps identities stable across renames); leave it
     /// `None` if you have nothing to map.
+    ///
+    /// if a create meets an existing object with the same key and you bind that
+    /// object instead of creating one, report its id with `adopted: true`.
+    /// alembic then says so, and refuses it under a plan made with `--no-adopt`.
     fn write(&mut self, _schema: &Schema, ops: &[Op], _state: &StateData) -> Result<ApplyReport> {
         let mut report = ApplyReport::default();
         for op in ops {
@@ -103,6 +123,7 @@ impl ExternalAdapter for ExampleAdapter {
                         uid: *uid,
                         type_name: type_name.clone(),
                         backend_id: None,
+                        adopted: false,
                     });
                 }
                 Op::Update {
@@ -118,6 +139,7 @@ impl ExternalAdapter for ExampleAdapter {
                         uid: *uid,
                         type_name: type_name.clone(),
                         backend_id: backend_id.clone(),
+                        adopted: false,
                     });
                 }
                 Op::Delete {
@@ -131,6 +153,7 @@ impl ExternalAdapter for ExampleAdapter {
                         uid: *uid,
                         type_name: type_name.clone(),
                         backend_id: backend_id.clone(),
+                        adopted: false,
                     });
                 }
             }
@@ -166,18 +189,15 @@ impl ExternalAdapter for ExampleAdapter {
     // trait's default reports the full read+write `adapter` role. a write-only
     // adapter overrides this to `emitter` so the host plans every object as a
     // create, never calls `read` and rejects `import` up front; a read-only one
-    // reports `observer` so `apply` is rejected.
+    // reports `observer` so `apply` is rejected. an adapter that resumes a
+    // partial apply also reports `journal: true` and implements `write_journaled`.
     //
     // fn capabilities(&mut self) -> alembic_adapter_sdk::ExternalCapabilities {
     //     alembic_adapter_sdk::ExternalCapabilities {
     //         role: alembic_adapter_sdk::ExternalRole::Emitter,
+    //         ..Default::default()
     //     }
     // }
-}
-
-/// read an optional string field from a `setup:` config value.
-fn config_str<'a>(cfg: &'a serde_json::Value, key: &str) -> Option<&'a str> {
-    cfg.get(key).and_then(serde_json::Value::as_str)
 }
 
 #[cfg(test)]
@@ -185,19 +205,36 @@ mod tests {
     use super::*;
     use alembic_core::Object;
 
+    fn config(value: serde_json::Value) -> ExampleConfig {
+        serde_json::from_value(value).unwrap()
+    }
+
     #[test]
     fn setup_reads_host() {
         let mut adapter = ExampleAdapter::default();
-        let cfg = serde_json::json!({"host": "https://backend.example.com"});
-        adapter.setup(&cfg).unwrap();
+        let cfg = config(serde_json::json!({"host": "https://backend.example.com"}));
+        adapter.setup(cfg).unwrap();
         assert_eq!(adapter.host, "https://backend.example.com");
     }
 
     #[test]
     fn setup_keeps_default_when_unset() {
         let mut adapter = ExampleAdapter::default();
-        adapter.setup(&serde_json::Value::Null).unwrap();
+        adapter.setup(config(serde_json::json!({}))).unwrap();
         assert_eq!(adapter.host, "http://localhost:8080");
+    }
+
+    #[test]
+    fn setup_refuses_an_unknown_key() {
+        let request = r#"{"version":1,"setup":{"hots":"x"},"method":"capabilities"}"#;
+        let mut out = Vec::new();
+        alembic_adapter_sdk::external::run_external_adapter(
+            ExampleAdapter::default(),
+            (request.as_bytes(), &mut out),
+        )
+        .unwrap();
+        let response = String::from_utf8(out).unwrap();
+        assert!(response.contains("unknown field `hots`"), "{response}");
     }
 
     #[test]
