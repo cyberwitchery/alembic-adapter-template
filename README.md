@@ -39,14 +39,15 @@ for the full request/response shapes.
 1. copy the repo (on github, use the **Use this template** button).
 2. rename the package in `Cargo.toml` and the `ExampleAdapter` type in
    `src/main.rs` to your backend.
-3. put your connection details on the struct and parse them in `setup`.
+3. declare your `setup:` keys on `ExampleConfig`. the sdk deserializes the block
+   into it before calling `setup`, and refuses a key it does not name.
 4. implement `read` and `write`. if your backend needs schema set up first,
    uncomment and implement `ensure_schema`.
 
 a write-only adapter (one that renders an artifact file instead of talking to
 a live backend) declares the `emitter` role in `capabilities`. the host then
-plans every desired object as a create and never calls `read`, so `read` can
-return an error; `write` renders the file. don't return an empty vec from `read`
+plans every desired object as a create and never calls `read`, so leave `read`
+out; `write` renders the file. don't return an empty vec from `read`
 in a read+write adapter: every object would plan as a create on every run.
 
 ## build, test, run

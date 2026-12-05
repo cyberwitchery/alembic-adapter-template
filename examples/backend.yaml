@@ -18,6 +18,7 @@ command: ./target/release/alembic-adapter-example
 #   MY_BACKEND_TOKEN: $TOKEN
 # timeout_seconds: 120
 
-# the `setup:` block is handed verbatim to ExternalAdapter::setup.
+# the `setup:` block is deserialized into ExampleConfig and handed to
+# ExternalAdapter::setup. a key ExampleConfig does not name is refused.
 setup:
   host: http://localhost:8080
